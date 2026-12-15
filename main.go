@@ -50,10 +50,11 @@ type Page struct {
 	}
 }
 type API struct {
-	client *http.Client
-	token  string
-	tick   <-chan time.Time
-	base   string
+	client  *http.Client
+	token   string
+	tick    <-chan time.Time
+	base    string
+	metrics *metrics
 }
 
 func (a API) get(ctx context.Context, path string, q url.Values, out any) error {
@@ -68,7 +69,14 @@ func (a API) get(ctx context.Context, path string, q url.Values, out any) error 
 			return e
 		}
 		req.Header.Set("Authorization", "Bearer "+a.token)
+		a.metrics.request()
+		started := time.Now()
 		r, e := a.client.Do(req)
+		code := 0
+		if r != nil {
+			code = r.StatusCode
+		}
+		a.metrics.response(time.Since(started), code)
 		delay := time.Duration(1<<attempt) * time.Second
 		if e == nil {
 			if r.StatusCode == 200 {
@@ -89,6 +97,7 @@ func (a API) get(ctx context.Context, path string, q url.Values, out any) error 
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(delay):
+			a.metrics.retry()
 		}
 	}
 	return fmt.Errorf("retry exhausted: %s", path)
@@ -100,7 +109,7 @@ func clone(q url.Values) url.Values {
 	}
 	return n
 }
-func (a API) scan(ctx context.Context, typ string, q url.Values, lo, hi time.Time, emit func(Item)) error {
+func (a API) scan(ctx context.Context, typ string, q url.Values, lo, hi time.Time, emit func(Item), report func(int, int, string, bool)) error {
 	q = clone(q)
 	prefix := "primary_release_date"
 	if typ == "tv" {
@@ -113,18 +122,21 @@ func (a API) scan(ctx context.Context, typ string, q url.Values, lo, hi time.Tim
 	if e := a.get(ctx, "/discover/"+typ, q, &p); e != nil {
 		return e
 	}
+	part := lo.Format("2006-01-02") + ".." + hi.Format("2006-01-02")
 	if p.TotalPages > 500 {
+		report(0, 0, part, true)
 		days := int(hi.Sub(lo).Hours() / 24)
 		if days == 0 {
 			return fmt.Errorf("over 500 pages on %s", lo)
 		}
 		mid := lo.AddDate(0, 0, days/2)
-		if e := a.scan(ctx, typ, q, lo, mid, emit); e != nil {
+		if e := a.scan(ctx, typ, q, lo, mid, emit, report); e != nil {
 			return e
 		}
-		return a.scan(ctx, typ, q, mid.AddDate(0, 0, 1), hi, emit)
+		return a.scan(ctx, typ, q, mid.AddDate(0, 0, 1), hi, emit, report)
 	}
 	total := p.TotalPages
+	report(0, total, part, false)
 	for i := 1; i <= total; i++ {
 		if i > 1 {
 			q.Set("page", strconv.Itoa(i))
@@ -143,6 +155,7 @@ func (a API) scan(ctx context.Context, typ string, q url.Values, lo, hi time.Tim
 			}
 			emit(Item{strconv.Itoa(r.ID), typ, title})
 		}
+		report(i, total, part, false)
 	}
 	return nil
 }
@@ -152,7 +165,7 @@ type Job struct {
 	q   url.Values
 }
 
-func run(ctx context.Context, a API, c Config, root string) error {
+func run(ctx context.Context, a API, c Config, root string, live bool) error {
 	var regions struct {
 		Results []struct {
 			Code string `json:"iso_3166_1"`
@@ -217,23 +230,24 @@ func run(ctx context.Context, a API, c Config, root string) error {
 		var wg sync.WaitGroup
 		var mu sync.Mutex
 		var first error
-		done := 0
+		a.metrics = &metrics{}
+		p := newProgress(name, c.Workers, len(jobs), before, live, a.metrics)
 		for w := 0; w < c.Workers; w++ {
 			wg.Add(1)
-			go func() {
+			go func(w int) {
 				defer wg.Done()
 				for j := range ch {
-					e := a.scan(workCtx, j.typ, j.q, time.Date(1870, 1, 1, 0, 0, 0, 0, time.UTC), time.Now().UTC().AddDate(2, 0, 0), func(i Item) { mu.Lock(); items[key(i)] = i; mu.Unlock() })
+					p.begin(w, j)
+					e := a.scan(workCtx, j.typ, j.q, time.Date(1870, 1, 1, 0, 0, 0, 0, time.UTC), time.Now().UTC().AddDate(2, 0, 0), func(i Item) { mu.Lock(); items[key(i)] = i; p.item(w, len(items)); mu.Unlock() }, func(page, total int, part string, split bool) { p.update(w, page, total, part, split) })
 					mu.Lock()
 					if e != nil && first == nil {
 						first = e
 						cancel()
 					}
-					done++
-					log.Printf("%s: %d/%d queries, %d unique", name, done, len(jobs), len(items))
+					p.finish(w, e)
 					mu.Unlock()
 				}
-			}()
+			}(w)
 		}
 	send:
 		for _, j := range jobs {
@@ -245,6 +259,7 @@ func run(ctx context.Context, a API, c Config, root string) error {
 		}
 		close(ch)
 		wg.Wait()
+		p.close()
 		cancel()
 		if first != nil {
 			return first
@@ -298,6 +313,7 @@ func run(ctx context.Context, a API, c Config, root string) error {
 func main() {
 	once := flag.Bool("once", false, "run once")
 	config := flag.String("config", "config.yaml", "YAML config")
+	plain := flag.Bool("plain", false, "disable live terminal display")
 	flag.Parse()
 	if !*once {
 		log.Fatal("use --once")
@@ -323,8 +339,10 @@ func main() {
 	defer stop()
 	tick := time.NewTicker(time.Second / time.Duration(c.RequestsPerSecond))
 	defer tick.Stop()
-	a := API{&http.Client{Timeout: 45 * time.Second}, token, tick.C, "https://api.themoviedb.org/3"}
-	if e = run(ctx, a, c, filepath.Dir(*config)); e != nil {
+	a := API{&http.Client{Timeout: 45 * time.Second}, token, tick.C, "https://api.themoviedb.org/3", &metrics{}}
+	st, _ := os.Stderr.Stat()
+	live := !*plain && st != nil && st.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb" && os.Getenv("TERM") != ""
+	if e = run(ctx, a, c, filepath.Dir(*config), live); e != nil {
 		log.Fatal(e)
 	}
 }
