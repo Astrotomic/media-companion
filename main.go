@@ -1,0 +1,330 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"gopkg.in/yaml.v3"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type Source struct {
+	Types   []string          `yaml:"types"`
+	Regions string            `yaml:"regions"`
+	Params  map[string]string `yaml:"params"`
+}
+type List struct {
+	Output   string
+	Strategy string
+	Sources  []Source
+}
+type Config struct {
+	Workers           int
+	RequestsPerSecond int `yaml:"requests_per_second"`
+	Lists             map[string]List
+}
+type Item struct {
+	ID    string `json:"tmdb_id"`
+	Type  string `json:"media_type"`
+	Title string `json:"title,omitempty"`
+}
+type Page struct {
+	TotalPages int `json:"total_pages"`
+	Results    []struct {
+		ID    int
+		Title string
+		Name  string
+	}
+}
+type API struct {
+	client *http.Client
+	token  string
+	tick   <-chan time.Time
+	base   string
+}
+
+func (a API) get(ctx context.Context, path string, q url.Values, out any) error {
+	for attempt := 0; attempt < 7; attempt++ {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-a.tick:
+		}
+		req, e := http.NewRequestWithContext(ctx, "GET", a.base+path+"?"+q.Encode(), nil)
+		if e != nil {
+			return e
+		}
+		req.Header.Set("Authorization", "Bearer "+a.token)
+		r, e := a.client.Do(req)
+		delay := time.Duration(1<<attempt) * time.Second
+		if e == nil {
+			if r.StatusCode == 200 {
+				e = json.NewDecoder(r.Body).Decode(out)
+				r.Body.Close()
+				return e
+			}
+			io.Copy(io.Discard, r.Body)
+			r.Body.Close()
+			if r.StatusCode != 429 && r.StatusCode < 500 {
+				return fmt.Errorf("%s: HTTP %d", path, r.StatusCode)
+			}
+			if n, err := strconv.Atoi(r.Header.Get("Retry-After")); err == nil && n > 0 {
+				delay = time.Duration(n) * time.Second
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+	return fmt.Errorf("retry exhausted: %s", path)
+}
+func clone(q url.Values) url.Values {
+	n := url.Values{}
+	for k, v := range q {
+		n[k] = append([]string(nil), v...)
+	}
+	return n
+}
+func (a API) scan(ctx context.Context, typ string, q url.Values, lo, hi time.Time, emit func(Item)) error {
+	q = clone(q)
+	prefix := "primary_release_date"
+	if typ == "tv" {
+		prefix = "first_air_date"
+	}
+	q.Set(prefix+".gte", lo.Format("2006-01-02"))
+	q.Set(prefix+".lte", hi.Format("2006-01-02"))
+	q.Set("page", "1")
+	var p Page
+	if e := a.get(ctx, "/discover/"+typ, q, &p); e != nil {
+		return e
+	}
+	if p.TotalPages > 500 {
+		days := int(hi.Sub(lo).Hours() / 24)
+		if days == 0 {
+			return fmt.Errorf("over 500 pages on %s", lo)
+		}
+		mid := lo.AddDate(0, 0, days/2)
+		if e := a.scan(ctx, typ, q, lo, mid, emit); e != nil {
+			return e
+		}
+		return a.scan(ctx, typ, q, mid.AddDate(0, 0, 1), hi, emit)
+	}
+	total := p.TotalPages
+	for i := 1; i <= total; i++ {
+		if i > 1 {
+			q.Set("page", strconv.Itoa(i))
+			p = Page{}
+			if e := a.get(ctx, "/discover/"+typ, q, &p); e != nil {
+				return e
+			}
+		}
+		for _, r := range p.Results {
+			if r.ID <= 0 {
+				continue
+			}
+			title := r.Title
+			if title == "" {
+				title = r.Name
+			}
+			emit(Item{strconv.Itoa(r.ID), typ, title})
+		}
+	}
+	return nil
+}
+
+type Job struct {
+	typ string
+	q   url.Values
+}
+
+func run(ctx context.Context, a API, c Config, root string) error {
+	var regions struct {
+		Results []struct {
+			Code string `json:"iso_3166_1"`
+		}
+	}
+	if e := a.get(ctx, "/watch/providers/regions", nil, &regions); e != nil {
+		return e
+	}
+	for name, l := range c.Lists {
+		if l.Strategy != "append" && l.Strategy != "replace" {
+			return fmt.Errorf("invalid strategy: %s", name)
+		}
+		path := filepath.Join(root, l.Output)
+		items := map[string]Item{}
+		key := func(i Item) string { return i.Type + ":" + i.ID }
+		if l.Strategy == "append" {
+			b, e := os.ReadFile(path)
+			if e == nil {
+				var old []Item
+				if e = json.Unmarshal(b, &old); e != nil {
+					return e
+				}
+				for _, i := range old {
+					items[key(i)] = i
+				}
+			} else if !os.IsNotExist(e) {
+				return e
+			}
+		}
+		before := len(items)
+		var jobs []Job
+		for _, s := range l.Sources {
+			for _, t := range s.Types {
+				if t != "movie" && t != "tv" {
+					return fmt.Errorf("invalid type %s", t)
+				}
+				q := url.Values{}
+				for k, v := range s.Params {
+					q.Set(k, v)
+				}
+				q.Set("sort_by", "popularity.desc")
+				if s.Regions == "all" {
+					for _, r := range regions.Results {
+						n := clone(q)
+						n.Set("watch_region", r.Code)
+						jobs = append(jobs, Job{t, n})
+					}
+				} else {
+					if q.Has("with_watch_providers") && !q.Has("watch_region") {
+						return fmt.Errorf("watch_region required")
+					}
+					jobs = append(jobs, Job{t, q})
+				}
+			}
+		}
+		if len(jobs) == 0 {
+			return fmt.Errorf("no jobs for %s", name)
+		}
+		log.Printf("%s: %d queries, %d existing", name, len(jobs), before)
+		workCtx, cancel := context.WithCancel(ctx)
+		ch := make(chan Job)
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		var first error
+		done := 0
+		for w := 0; w < c.Workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for j := range ch {
+					e := a.scan(workCtx, j.typ, j.q, time.Date(1870, 1, 1, 0, 0, 0, 0, time.UTC), time.Now().UTC().AddDate(2, 0, 0), func(i Item) { mu.Lock(); items[key(i)] = i; mu.Unlock() })
+					mu.Lock()
+					if e != nil && first == nil {
+						first = e
+						cancel()
+					}
+					done++
+					log.Printf("%s: %d/%d queries, %d unique", name, done, len(jobs), len(items))
+					mu.Unlock()
+				}
+			}()
+		}
+	send:
+		for _, j := range jobs {
+			select {
+			case ch <- j:
+			case <-workCtx.Done():
+				break send
+			}
+		}
+		close(ch)
+		wg.Wait()
+		cancel()
+		if first != nil {
+			return first
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		out := make([]Item, 0, len(items))
+		for _, i := range items {
+			out = append(out, i)
+		}
+		sort.Slice(out, func(i, j int) bool { return key(out[i]) < key(out[j]) })
+		b, e := json.MarshalIndent(out, "", "  ")
+		if e != nil {
+			return e
+		}
+		b = append(b, '\n')
+		if old, e := os.ReadFile(path); e == nil && string(old) == string(b) {
+			continue
+		}
+		if e = os.MkdirAll(filepath.Dir(path), 0755); e != nil {
+			return e
+		}
+		f, e := os.CreateTemp(filepath.Dir(path), ".catalog-*")
+		if e != nil {
+			return e
+		}
+		tmp := f.Name()
+		e = f.Chmod(0644)
+		if e == nil {
+			_, e = f.Write(b)
+		}
+		if e == nil {
+			e = f.Sync()
+		}
+		ce := f.Close()
+		if e == nil {
+			e = ce
+		}
+		if e == nil {
+			e = os.Rename(tmp, path)
+		}
+		os.Remove(tmp)
+		if e != nil {
+			return e
+		}
+		log.Printf("%s: %d -> %d", name, before, len(out))
+	}
+	return nil
+}
+func main() {
+	once := flag.Bool("once", false, "run once")
+	config := flag.String("config", "config.yaml", "YAML config")
+	flag.Parse()
+	if !*once {
+		log.Fatal("use --once")
+	}
+	token := strings.TrimSpace(os.Getenv("TMDB_API_TOKEN"))
+	if token == "" {
+		log.Fatal("TMDB_API_TOKEN required")
+	}
+	b, e := os.ReadFile(*config)
+	if e != nil {
+		log.Fatal(e)
+	}
+	var c Config
+	d := yaml.NewDecoder(strings.NewReader(string(b)))
+	d.KnownFields(true)
+	if e = d.Decode(&c); e != nil {
+		log.Fatal(e)
+	}
+	if c.Workers < 1 || c.Workers > 64 || c.RequestsPerSecond < 1 || c.RequestsPerSecond > 40 || len(c.Lists) == 0 {
+		log.Fatal("invalid workers, requests_per_second or lists")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	tick := time.NewTicker(time.Second / time.Duration(c.RequestsPerSecond))
+	defer tick.Stop()
+	a := API{&http.Client{Timeout: 45 * time.Second}, token, tick.C, "https://api.themoviedb.org/3"}
+	if e = run(ctx, a, c, filepath.Dir(*config)); e != nil {
+		log.Fatal(e)
+	}
+}

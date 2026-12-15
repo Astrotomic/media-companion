@@ -1,0 +1,16 @@
+workers: 12
+requests_per_second: 20
+lists:
+  netflix:
+    output: data/netflix.json
+    strategy: append
+    sources:
+      - types: [movie, tv]
+        regions: all
+        params:
+          with_watch_providers: "8"
+          with_watch_monetization_types: flatrate
+      - types: [tv]
+        params:
+          with_networks: "213"
+      # Optional: add verified production company IDs via with_companies.
