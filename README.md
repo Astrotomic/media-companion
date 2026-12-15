@@ -17,3 +17,8 @@ Single shared dashboard; completed catalogs collapse into summary rows. Catalogs
 
 ## v4
 Nord-inspired truecolor ANSI styling for interactive dashboards. Set NO_COLOR=1 for monochrome live output. Plain/systemd logs remain uncolored. No changes to API requests or configuration.
+
+## v5
+`go run . --list` lists configured catalog keys without API access.
+`go run . --once --lists marvel` updates only Marvel; comma-separated keys select multiple catalogs. Unknown keys fail before API calls. Omit --lists to run all.
+Lists may combine existing discover sources with collections (TMDB collection IDs), movies (movie IDs), and tv (series IDs). All use the same workers and limiter. Collection parts become movie entries. Explicit IDs are fetched individually. Replace removes entries no longer returned; failures leave the previous output intact. Marvel config is a starter, not a verified exhaustive catalog. IDs require live verification.

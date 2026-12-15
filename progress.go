@@ -87,6 +87,9 @@ func (m *metrics) response(d time.Duration, code int) {
 }
 func (m *metrics) retry() { m.mu.Lock(); m.retries++; m.mu.Unlock() }
 func label(j Job) string {
+	if j.id != 0 {
+		return fmt.Sprintf("ALL %-10s #%d", j.typ, j.id)
+	}
 	region := j.q.Get("watch_region")
 	if region == "" {
 		region = "ALL"

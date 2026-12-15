@@ -27,9 +27,12 @@ type Source struct {
 	Params  map[string]string `yaml:"params"`
 }
 type List struct {
-	Output   string
-	Strategy string
-	Sources  []Source
+	Output      string
+	Strategy    string
+	Sources     []Source
+	Collections []int
+	Movies      []int
+	TV          []int `yaml:"tv"`
 }
 type Config struct {
 	Workers           int
@@ -163,6 +166,7 @@ func (a API) scan(ctx context.Context, typ string, q url.Values, lo, hi time.Tim
 type Job struct {
 	typ string
 	q   url.Values
+	id  int
 }
 
 func run(ctx context.Context, a API, c Config, root string, live bool) error {
@@ -171,8 +175,18 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 			Code string `json:"iso_3166_1"`
 		}
 	}
-	if e := a.get(ctx, "/watch/providers/regions", nil, &regions); e != nil {
-		return e
+	needRegions := false
+	for _, l := range c.Lists {
+		for _, s := range l.Sources {
+			if s.Regions == "all" {
+				needRegions = true
+			}
+		}
+	}
+	if needRegions {
+		if e := a.get(ctx, "/watch/providers/regions", nil, &regions); e != nil {
+			return e
+		}
 	}
 	names := make([]string, 0, len(c.Lists))
 	for name := range c.Lists {
@@ -196,7 +210,7 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 		path := filepath.Join(root, l.Output)
 		items := map[string]Item{}
 		key := func(i Item) string { return i.Type + ":" + i.ID }
-		if l.Strategy == "append" {
+		if l.Strategy == "append" || l.Strategy == "replace" {
 			b, e := os.ReadFile(path)
 			if e == nil {
 				var old []Item
@@ -211,6 +225,9 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 			}
 		}
 		before := len(items)
+		if l.Strategy == "replace" {
+			items = map[string]Item{}
+		}
 		var jobs []Job
 		for _, s := range l.Sources {
 			for _, t := range s.Types {
@@ -226,14 +243,25 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 					for _, r := range regions.Results {
 						n := clone(q)
 						n.Set("watch_region", r.Code)
-						jobs = append(jobs, Job{t, n})
+						jobs = append(jobs, Job{typ: t, q: n})
 					}
 				} else {
 					if q.Has("with_watch_providers") && !q.Has("watch_region") {
 						return fmt.Errorf("watch_region required")
 					}
-					jobs = append(jobs, Job{t, q})
+					jobs = append(jobs, Job{typ: t, q: q})
 				}
+			}
+		}
+		for _, group := range []struct {
+			typ string
+			ids []int
+		}{{"collection", l.Collections}, {"movie", l.Movies}, {"tv", l.TV}} {
+			for _, id := range group.ids {
+				if id <= 0 {
+					return fmt.Errorf("invalid %s ID: %d", group.typ, id)
+				}
+				jobs = append(jobs, Job{typ: group.typ, id: id})
 			}
 		}
 		if len(jobs) == 0 {
@@ -255,7 +283,7 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 				defer wg.Done()
 				for j := range ch {
 					p.begin(w, j)
-					e := a.scan(workCtx, j.typ, j.q, time.Date(1870, 1, 1, 0, 0, 0, 0, time.UTC), time.Now().UTC().AddDate(2, 0, 0), func(i Item) { mu.Lock(); items[key(i)] = i; p.item(w, len(items)); mu.Unlock() }, func(page, total int, part string, split bool) { p.update(w, page, total, part, split) })
+					e := a.execute(workCtx, j, time.Date(1870, 1, 1, 0, 0, 0, 0, time.UTC), time.Now().UTC().AddDate(2, 0, 0), func(i Item) { mu.Lock(); items[key(i)] = i; p.item(w, len(items)); mu.Unlock() }, func(page, total int, part string, split bool) { p.update(w, page, total, part, split) })
 					mu.Lock()
 					if e != nil && first == nil {
 						first = e
@@ -333,14 +361,14 @@ func main() {
 	once := flag.Bool("once", false, "run once")
 	config := flag.String("config", "config.yaml", "YAML config")
 	plain := flag.Bool("plain", false, "disable live terminal display")
+	selected := flag.String("lists", "", "comma-separated catalog names (default all)")
+	listNames := flag.Bool("list", false, "print available catalog names")
 	flag.Parse()
-	if !*once {
+	if !*once && !*listNames {
 		log.Fatal("use --once")
 	}
 	token := strings.TrimSpace(os.Getenv("TMDB_API_TOKEN"))
-	if token == "" {
-		log.Fatal("TMDB_API_TOKEN required")
-	}
+
 	b, e := os.ReadFile(*config)
 	if e != nil {
 		log.Fatal(e)
@@ -353,6 +381,26 @@ func main() {
 	}
 	if c.Workers < 1 || c.Workers > 64 || c.RequestsPerSecond < 1 || c.RequestsPerSecond > 40 || len(c.Lists) == 0 {
 		log.Fatal("invalid workers, requests_per_second or lists")
+	}
+	if *listNames {
+		names := make([]string, 0, len(c.Lists))
+		for n := range c.Lists {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			fmt.Println(n)
+		}
+		return
+	}
+	if *selected != "" {
+		c.Lists, e = selectLists(c.Lists, *selected)
+		if e != nil {
+			log.Fatal(e)
+		}
+	}
+	if token == "" {
+		log.Fatal("TMDB_API_TOKEN required")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
