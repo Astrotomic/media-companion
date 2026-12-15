@@ -1,5 +1,5 @@
 workers: 12
-requests_per_second: 20
+requests_per_second: 35
 lists:
   netflix:
     output: data/netflix.json
