@@ -14,3 +14,6 @@ Keep your existing data directory and config when upgrading. No IMDb enrichment 
 
 ## v3
 Single shared dashboard; completed catalogs collapse into summary rows. Catalogs run alphabetically. Current request rate uses approximately one-second samples. The included config uses 35 requests/s; existing configs are not automatically changed. No HTTP cache or incremental scanning. Terminal must be wide and tall enough for the dashboard; wrapping is not handled.
+
+## v4
+Nord-inspired truecolor ANSI styling for interactive dashboards. Set NO_COLOR=1 for monochrome live output. Plain/systemd logs remain uncolored. No changes to API requests or configuration.
