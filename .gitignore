@@ -1,0 +1,39 @@
+# Generated catalog output (including franchise subdirectories)
+/data/
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+*.local.env
+*.secret
+
+# Compiled Go executables and test artifacts
+/media-companion
+/media-catalog
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+*.prof
+*.pprof
+
+# Local build and temp directories
+/bin/
+/dist/
+/build/
+/tmp/
+/.cache/
+*.tmp
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
