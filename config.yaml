@@ -4,13 +4,151 @@ lists:
   netflix:
     output: data/netflix.json
     strategy: append
+
     sources:
       - types: [movie, tv]
         regions: all
         params:
           with_watch_providers: "8"
-          with_watch_monetization_types: flatrate
+          with_watch_monetization_types: "flatrate|free|ads"
+
       - types: [tv]
         params:
           with_networks: "213"
-      # Optional: add verified production company IDs via with_companies.
+
+      - types: [movie, tv]
+        params:
+          with_companies: "178464|185004|198834|145174|171251|192478|266997"
+
+  disney:
+    output: data/disney.json
+    strategy: append
+
+    sources:
+      - types: [movie, tv]
+        regions: all
+        params:
+          with_watch_providers: "337"
+          with_watch_monetization_types: "flatrate|free|ads"
+
+      - types: [tv]
+        params:
+          with_networks: "2739|2324|2534|5137|2991|3408|2897|5526|7616|7482|8516|44|515|730|7293|4350|3874|5536|5339|5465"
+
+      - types: [movie, tv]
+        params:
+          with_companies: "240533|213974|314408|241787|213924|3475|241784|177195"
+
+  amazon:
+    output: data/amazon.json
+    strategy: append
+
+    sources:
+      - types: [movie, tv]
+        regions: all
+        params:
+          with_watch_providers: "9"
+          with_watch_monetization_types: "flatrate|free|ads"
+
+      - types: [tv]
+        params:
+          with_networks: "1024|6219|5533|5865|7385|6550|5920|7774"
+
+      - types: [movie, tv]
+        params:
+          with_companies: "208220|208227|208231|208235|208236|208239|208240|208241|20580|208283|208370|208371|218285|218287|159537|208281|119091|210099|322916|181905"
+
+  paramount:
+    output: data/paramount.json
+    strategy: append
+
+    sources:
+      - types: [movie, tv]
+        regions: all
+        params:
+          with_watch_providers: "531"
+          with_watch_monetization_types: "flatrate|free|ads"
+
+      - types: [tv]
+        params:
+          with_networks: "4330|6100|6183|8757|5506|5511|5567|6318|6445|2076|7244|2604|6101|6631|3086|2435|40|67"
+
+      - types: [movie, tv]
+        params:
+          with_companies: "314668"
+
+  apple:
+    output: data/apple.json
+    strategy: append
+
+    sources:
+      - types: [movie, tv]
+        regions: all
+        params:
+          with_watch_providers: "350"
+          with_watch_monetization_types: "flatrate|free|ads"
+
+      - types: [tv]
+        params:
+          with_networks: "2552"
+
+      - types: [movie, tv]
+        params:
+          with_companies: "14801|194232"
+
+  crunchyroll:
+    output: data/crunchyroll.json
+    strategy: append
+
+    sources:
+      - types: [movie, tv]
+        regions: all
+        params:
+          with_watch_providers: "283"
+          with_watch_monetization_types: "flatrate|free|ads"
+
+      - types: [tv]
+        params:
+          with_networks: "1112"
+
+      - types: [movie, tv]
+        params:
+          with_companies: "198847|98553|201119|198849|166291"
+
+  hbo:
+    output: data/hbo.json
+    strategy: append
+
+    sources:
+      - types: [movie, tv]
+        regions: all
+        params:
+          with_watch_providers: "384|1899"
+          with_watch_monetization_types: "flatrate|free|ads"
+
+      - types: [tv]
+        params:
+          with_networks: "3308|8102|49|1590|2593|5646|7714|8304|8867|1303|1062|1129|3186|3618|6305|7368|8869|3877|7869|1089"
+
+      - types: [movie, tv]
+        params:
+          with_companies: "3268|27289|212259|13670|89525|147188|158691|142414|48582|37659|143571|306613|136561|7429|187379|299970|211434|250992|44618"
+
+  sky:
+    output: data/sky.json
+    strategy: append
+
+    sources:
+      - types: [movie, tv]
+        regions: all
+        params:
+          with_watch_providers: "29|30|39|210|321|591"
+          with_watch_monetization_types: "flatrate|free|ads"
+
+      - types: [tv]
+        params:
+          with_networks: "9569|5652|1596|5136|5213|5237|5090|1063|2667|214|1431|1114|7030|5946|9807"
+
+      - types: [movie, tv]
+        params:
+          with_companies: "19900|117455|135346|213972"
