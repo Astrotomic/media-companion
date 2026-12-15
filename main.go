@@ -174,7 +174,22 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 	if e := a.get(ctx, "/watch/providers/regions", nil, &regions); e != nil {
 		return e
 	}
-	for name, l := range c.Lists {
+	names := make([]string, 0, len(c.Lists))
+	for name := range c.Lists {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	dashboard := &dashboard{live: live, total: len(names), start: time.Now()}
+	defer func() {
+		if dashboard.lines > 0 {
+			dashboard.clear()
+			if live {
+				fmt.Fprintln(os.Stderr, strings.Join(dashboard.header(), "\n"))
+			}
+		}
+	}()
+	for _, name := range names {
+		l := c.Lists[name]
 		if l.Strategy != "append" && l.Strategy != "replace" {
 			return fmt.Errorf("invalid strategy: %s", name)
 		}
@@ -224,14 +239,16 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 		if len(jobs) == 0 {
 			return fmt.Errorf("no jobs for %s", name)
 		}
-		log.Printf("%s: %d queries, %d existing", name, len(jobs), before)
+		if !live {
+			log.Printf("%s: %d queries, %d existing", name, len(jobs), before)
+		}
 		workCtx, cancel := context.WithCancel(ctx)
 		ch := make(chan Job)
 		var wg sync.WaitGroup
 		var mu sync.Mutex
 		var first error
 		a.metrics = &metrics{}
-		p := newProgress(name, c.Workers, len(jobs), before, live, a.metrics)
+		p := newProgress(name, c.Workers, len(jobs), before, live, a.metrics, dashboard)
 		for w := 0; w < c.Workers; w++ {
 			wg.Add(1)
 			go func(w int) {
@@ -278,6 +295,7 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 		}
 		b = append(b, '\n')
 		if old, e := os.ReadFile(path); e == nil && string(old) == string(b) {
+			dashboard.complete(p, before, len(out))
 			continue
 		}
 		if e = os.MkdirAll(filepath.Dir(path), 0755); e != nil {
@@ -306,8 +324,9 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 		if e != nil {
 			return e
 		}
-		log.Printf("%s: %d -> %d", name, before, len(out))
+		dashboard.complete(p, before, len(out))
 	}
+	dashboard.final()
 	return nil
 }
 func main() {

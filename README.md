@@ -11,3 +11,6 @@ Use `--plain` for normal completion logs. Redirected output uses plain mode auto
 Split queries display the current date segment, not a misleading overall percentage.
 HTTP latency measures time to response headers; throughput is the average for the current catalog.
 Keep your existing data directory and config when upgrading. No IMDb enrichment in this release.
+
+## v3
+Single shared dashboard; completed catalogs collapse into summary rows. Catalogs run alphabetically. Current request rate uses approximately one-second samples. The included config uses 35 requests/s; existing configs are not automatically changed. No HTTP cache or incremental scanning. Terminal must be wide and tall enough for the dashboard; wrapping is not handled.
