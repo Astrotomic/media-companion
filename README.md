@@ -2,10 +2,10 @@
 
 A small, configurable Go CLI that builds JSON media catalogs from [TMDB](https://www.themoviedb.org/). Designed for scheduled, unattended runs and for consuming the resulting lists in media-server integrations such as Emby.
 
-Media Companion combines two kinds of catalog:
+Media Companion combines generic data sources to build any kind of catalog:
 
 - **Streaming catalogs:** discover movies and TV shows by watch provider, TV network, and production company, optionally across every TMDB-supported watch region.
-- **Curated franchises:** expand TMDB movie collections and include individual movies or TV series by TMDB ID.
+- **Curated catalogs (franchises, seasonal lists, and more):** expand TMDB movie collections and include individual movies or TV series by TMDB ID.
 
 The program produces static JSON files. It does **not** run a web server, require a database, push to Git, or enrich results with IMDb IDs.
 
@@ -207,7 +207,12 @@ These are **examples**, not files installed by this repository. Create a dedicat
 
 ## Files and repository hygiene
 
-- Source files: `main.go`, `franchise.go`, `progress.go`
+- `main.go`: CLI entry point and process lifecycle
+- `config.go`: YAML configuration, validation, and catalog selection
+- `tmdb.go`: HTTP client, request pacing, and retries
+- `sources.go`: Discover pagination, collection expansion, and individual media lookup
+- `catalog.go`: catalog orchestration, deduplication, and atomic JSON output
+- `progress.go`: terminal dashboard and metrics
 - Configuration: `config.yaml`
 - Dependencies: `go.mod` (and `go.sum` when generated)
 - Generated output: `data/` (ignored by Git)

@@ -250,7 +250,7 @@ type dashboard struct {
 }
 
 func (d *dashboard) header() []string {
-	lines := []string{cyan("Media Catalog") + muted(" | ") + green(fmt.Sprintf("%d/%d catalogs complete", len(d.rows), d.total)) + muted(fmt.Sprintf(" | elapsed %s", time.Since(d.start).Round(time.Second))), styledBar(len(d.rows), d.total, 28), "", muted(fmt.Sprintf("%-14s %9s %9s %9s %10s %10s", "PROVIDER", "EXISTING", "TOTAL", "DELTA", "REQUESTS", "DURATION"))}
+	lines := []string{cyan("Media Catalog") + muted(" | ") + green(fmt.Sprintf("%d/%d catalogs complete", len(d.rows), d.total)) + muted(fmt.Sprintf(" | elapsed %s", time.Since(d.start).Round(time.Second))), styledBar(len(d.rows), d.total, 28), "", muted(fmt.Sprintf("%-14s %9s %9s %9s %10s %10s", "CATALOG", "EXISTING", "TOTAL", "DELTA", "REQUESTS", "DURATION"))}
 	for _, r := range d.rows {
 		delta := muted(fmt.Sprintf("%+9d", r.after-r.before))
 		if r.after > r.before {
