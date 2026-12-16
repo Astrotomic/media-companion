@@ -1,8 +1,9 @@
 workers: 12
 requests_per_second: 35
 lists:
+  # Streaming
   netflix:
-    output: data/netflix.json
+    output: data/streaming/netflix.json
     strategy: append
 
     sources:
@@ -21,7 +22,7 @@ lists:
           with_companies: "178464|185004|198834|145174|171251|192478|266997"
 
   disney:
-    output: data/disney.json
+    output: data/streaming/disney.json
     strategy: append
 
     sources:
@@ -40,7 +41,7 @@ lists:
           with_companies: "240533|213974|314408|241787|213924|3475|241784|177195"
 
   amazon:
-    output: data/amazon.json
+    output: data/streaming/amazon.json
     strategy: append
 
     sources:
@@ -59,7 +60,7 @@ lists:
           with_companies: "208220|208227|208231|208235|208236|208239|208240|208241|20580|208283|208370|208371|218285|218287|159537|208281|119091|210099|322916|181905"
 
   paramount:
-    output: data/paramount.json
+    output: data/streaming/paramount.json
     strategy: append
 
     sources:
@@ -78,7 +79,7 @@ lists:
           with_companies: "314668"
 
   apple:
-    output: data/apple.json
+    output: data/streaming/apple.json
     strategy: append
 
     sources:
@@ -97,7 +98,7 @@ lists:
           with_companies: "14801|194232"
 
   crunchyroll:
-    output: data/crunchyroll.json
+    output: data/streaming/crunchyroll.json
     strategy: append
 
     sources:
@@ -116,7 +117,7 @@ lists:
           with_companies: "198847|98553|201119|198849|166291"
 
   hbo:
-    output: data/hbo.json
+    output: data/streaming/hbo.json
     strategy: append
 
     sources:
@@ -135,7 +136,7 @@ lists:
           with_companies: "3268|27289|212259|13670|89525|147188|158691|142414|48582|37659|143571|306613|136561|7429|187379|299970|211434|250992|44618"
 
   sky:
-    output: data/sky.json
+    output: data/streaming/sky.json
     strategy: append
 
     sources:
@@ -152,9 +153,17 @@ lists:
       - types: [movie, tv]
         params:
           with_companies: "19900|117455|135346|213972"
+
+  # Franchises
   marvel:
     output: data/franchises/marvel.json
     strategy: replace
+
     collections: [86311, 131292, 131295, 131296, 284433, 422834, 618529, 529892, 623911, 556, 125574, 531241, 573436, 558216, 748, 453993, 448150, 9744, 735, 90306]
     movies: [1724, 497698, 566525, 524434, 166424, 9480, 9947, 526896, 634492, 539972, 7220, 13056, 10658, 894205]
     tv: [1403, 61550, 85271, 88396, 84958, 91363, 88329, 92749, 92782, 92783, 114472, 61889, 38472, 62126, 62127, 62285, 67178, 67195, 69629, 67466, 66190, 68716, 4574, 138502]
+
+    sources:
+      - types: [movie, tv]
+        params:
+          with_companies: "420"
