@@ -21,9 +21,12 @@ func main() {
 	plain := flag.Bool("plain", false, "disable live terminal display")
 	selected := flag.String("lists", "", "comma-separated catalog names (default all)")
 	listNames := flag.Bool("list", false, "print available catalog names")
+	enrich := flag.Bool("enrich-imdb", false, "enrich existing catalogs with IMDb IDs")
+	refresh := flag.Bool("refresh-missing-imdb", false, "retry cached missing IMDb IDs during enrichment")
 	flag.Parse()
-	if !*once && !*listNames {
-		log.Fatal("use --once")
+	if (*once && *enrich) || (*refresh && !*enrich) { log.Fatal("use --once or --enrich-imdb; --refresh-missing-imdb requires enrichment") }
+	if !*once && !*listNames && !*enrich {
+		log.Fatal("use --once or --enrich-imdb")
 	}
 	token := strings.TrimSpace(os.Getenv("TMDB_API_TOKEN"))
 
@@ -58,7 +61,8 @@ func main() {
 	a := API{&http.Client{Timeout: 45 * time.Second}, token, tick.C, "https://api.themoviedb.org/3", &metrics{}}
 	st, _ := os.Stderr.Stat()
 	live := !*plain && st != nil && st.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb" && os.Getenv("TERM") != ""
-	if e = run(ctx, a, c, filepath.Dir(*config), live); e != nil {
+	if *enrich { e = enrichIMDb(ctx, a, c, filepath.Dir(*config), *refresh) } else { e = run(ctx, a, c, filepath.Dir(*config), live) }
+	if e != nil {
 		log.Fatal(e)
 	}
 }

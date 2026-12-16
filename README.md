@@ -264,3 +264,7 @@ These are **examples**, not files installed by this repository. Create a dedicat
 This application uses data from [The Movie Database (TMDB)](https://www.themoviedb.org/) and TMDB's watch-provider information, which is supplied by [JustWatch](https://www.justwatch.com/). It is not endorsed or certified by TMDB or JustWatch. Follow their applicable API, attribution, caching, and redistribution terms before publishing generated catalogs.
 
 The source code is distributed under the repository's [LICENSE](LICENSE).
+
+## IMDb enrichment
+
+Run `./media-companion --enrich-imdb` after generating catalogs, optionally with `--lists amazon,marvel`. Existing configured JSON outputs are processed sequentially using the configured workers and request rate. The shared `imdb-cache.json` beside the config stores movie and TV mappings separately, including null for successful lookups without an IMDb ID. Failed requests are not cached. Use `--enrich-imdb --refresh-missing-imdb` to retry negative entries. Normal catalog generation preserves known IMDb IDs. The cache and catalog files are written atomically. Do not run generation and enrichment concurrently. The service user needs write access to the config directory for the cache (atomic rename).

@@ -68,7 +68,7 @@ func (a API) scan(ctx context.Context, typ string, q url.Values, lo, hi time.Tim
 			if title == "" {
 				title = r.Name
 			}
-			emit(Item{strconv.Itoa(r.ID), typ, title})
+			emit(Item{ID: strconv.Itoa(r.ID), Type: typ, Title: title})
 		}
 		report(i, total, part, false)
 	}
@@ -101,7 +101,7 @@ func (a API) execute(ctx context.Context, j Job, lo, hi time.Time, emit func(Ite
 		if title == "" {
 			title = d.Name
 		}
-		emit(Item{strconv.Itoa(d.ID), typ, title})
+		emit(Item{ID: strconv.Itoa(d.ID), Type: typ, Title: title})
 		return nil
 	}
 	if j.typ == "collection" {

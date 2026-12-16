@@ -18,9 +18,12 @@ type Item struct {
 	ID    string `json:"tmdb_id"`
 	Type  string `json:"media_type"`
 	Title string `json:"title,omitempty"`
+	IMDb string `json:"imdb_id,omitempty"`
 }
 
 func run(ctx context.Context, a API, c Config, root string, live bool) error {
+	cache, err := loadIMDbCache(root)
+	if err != nil { return err }
 	var regions struct {
 		Results []struct {
 			Code string `json:"iso_3166_1"`
@@ -70,6 +73,7 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 				}
 				for _, i := range old {
 					items[key(i)] = i
+					if i.IMDb != "" { cache.put(i, &i.IMDb) }
 				}
 			} else if !os.IsNotExist(e) {
 				return e
@@ -165,6 +169,7 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 		}
 		out := make([]Item, 0, len(items))
 		for _, i := range items {
+			if id, ok := cache.get(i); ok && id != nil { i.IMDb = *id }
 			out = append(out, i)
 		}
 		sort.Slice(out, func(i, j int) bool { return key(out[i]) < key(out[j]) })
@@ -205,6 +210,7 @@ func run(ctx context.Context, a API, c Config, root string, live bool) error {
 		}
 		dashboard.complete(p, before, len(out))
 	}
+	if err := saveIMDbCache(root, cache); err != nil { return err }
 	dashboard.final()
 	return nil
 }
