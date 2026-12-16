@@ -61,7 +61,7 @@ func main() {
 	a := API{&http.Client{Timeout: 45 * time.Second}, token, tick.C, "https://api.themoviedb.org/3", &metrics{}}
 	st, _ := os.Stderr.Stat()
 	live := !*plain && st != nil && st.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb" && os.Getenv("TERM") != ""
-	if *enrich { e = enrichIMDb(ctx, a, c, filepath.Dir(*config), *refresh) } else { e = run(ctx, a, c, filepath.Dir(*config), live) }
+	if *enrich { e = enrichIMDb(ctx, a, c, filepath.Dir(*config), *refresh, live) } else { e = run(ctx, a, c, filepath.Dir(*config), live) }
 	if e != nil {
 		log.Fatal(e)
 	}

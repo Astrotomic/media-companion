@@ -56,6 +56,8 @@ type slot struct {
 type progress struct {
 	mu                          sync.Mutex
 	name                        string
+	imdb bool
+	cached, negative, entries int
 	slots                       []slot
 	total, done, unique, failed int
 	recent                      []string
@@ -161,7 +163,7 @@ func (p *progress) finish(w int, e error) {
 		p.recent = p.recent[1:]
 	}
 	s.active = false
-	if !p.live {
+	if !p.live && (!p.imdb || (p.done+p.failed)%1000 == 0) {
 		log.Printf("%s: %d/%d queries, %d unique | %s", p.name, p.done, p.total, p.unique, msg)
 	}
 }
@@ -199,6 +201,10 @@ func (p *progress) render() {
 		p.lastSample = now
 	}
 	lines := []string{cyan(strings.ToUpper(p.name)) + muted(fmt.Sprintf(" | %d/%d workers | ", active, len(p.slots))) + cyan(fmt.Sprintf("%d unique", p.unique)), styledBar(p.done, p.total, 28) + fmt.Sprintf(" %d/%d queries", p.done, p.total) + muted(" | ") + count(p.failed, "failed", false), ""}
+	if p.imdb {
+		lines[0] = cyan(strings.ToUpper(p.name)) + muted(fmt.Sprintf(" | %d/%d workers | ", active, len(p.slots))) + green(fmt.Sprintf("%d/%d IMDb IDs", p.unique,p.entries))
+		lines[1] = styledBar(p.done+p.failed,p.total,28)+fmt.Sprintf(" %d/%d lookups | %d cached | %d no IMDb | %d failed",p.done+p.failed,p.total,p.cached,p.negative,p.failed)
+	}
 	for i, s := range p.slots {
 		id := muted(fmt.Sprintf("%02d ", i+1))
 		if !s.active {
@@ -206,6 +212,7 @@ func (p *progress) render() {
 			continue
 		}
 		detail := blue("discovering")
+		if p.imdb { detail = blue("external IDs") }
 		if s.total > 0 {
 			detail = styledBar(s.page, s.total, 18) + fmt.Sprintf(" %d/%d", s.page, s.total)
 		}
@@ -244,6 +251,7 @@ type summary struct {
 }
 type dashboard struct {
 	live         bool
+	imdb bool
 	total, lines int
 	start        time.Time
 	rows         []summary
@@ -251,6 +259,7 @@ type dashboard struct {
 
 func (d *dashboard) header() []string {
 	lines := []string{cyan("Media Catalog") + muted(" | ") + green(fmt.Sprintf("%d/%d catalogs complete", len(d.rows), d.total)) + muted(fmt.Sprintf(" | elapsed %s", time.Since(d.start).Round(time.Second))), styledBar(len(d.rows), d.total, 28), "", muted(fmt.Sprintf("%-14s %9s %9s %9s %10s %10s", "CATALOG", "EXISTING", "TOTAL", "DELTA", "REQUESTS", "DURATION"))}
+	if d.imdb { lines[0] = strings.Replace(lines[0],"Media Catalog","IMDb Enrichment",1); lines[3] = muted(fmt.Sprintf("%-14s %9s %9s %9s %10s %10s","CATALOG","EXISTING","IMDb IDs","DELTA","REQUESTS","DURATION")) }
 	for _, r := range d.rows {
 		delta := muted(fmt.Sprintf("%+9d", r.after-r.before))
 		if r.after > r.before {

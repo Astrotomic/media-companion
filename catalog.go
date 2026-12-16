@@ -24,6 +24,7 @@ type Item struct {
 func run(ctx context.Context, a API, c Config, root string, live bool) error {
 	cache, err := loadIMDbCache(root)
 	if err != nil { return err }
+	if err := checkWritable(root); err != nil { return err }
 	var regions struct {
 		Results []struct {
 			Code string `json:"iso_3166_1"`

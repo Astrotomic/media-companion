@@ -42,15 +42,20 @@ func saveIMDbCache(root string,c imdbCache) error { return atomicJSON(filepath.J
 func readCatalog(path string)([]Item,error){
  b,e:=os.ReadFile(path); if e!=nil{return nil,e}; var items []Item; e=json.Unmarshal(b,&items); return items,e
 }
-func enrichIMDb(ctx context.Context,a API,c Config,root string,refresh bool) error {
+func enrichIMDb(ctx context.Context,a API,c Config,root string,refresh, live bool) error {
  cache,e:=loadIMDbCache(root); if e!=nil{return e}
  names:=make([]string,0,len(c.Lists)); for n:=range c.Lists {names=append(names,n)}; sort.Strings(names)
+ if e:=checkWritable(root);e!=nil{return e}
+ d:=&dashboard{live:live,imdb:true,total:len(names),start:time.Now()}
+ defer func(){if d.lines>0 {d.clear();if live {fmt.Fprintln(os.Stderr,strings.Join(d.header(),"\n"))}}}()
  // Seed all selected catalogs before making requests.
  for _,n:=range names {
   items,e:=readCatalog(filepath.Join(root,c.Lists[n].Output)); if os.IsNotExist(e){continue}; if e!=nil{return e}
+  if e:=checkWritable(filepath.Dir(filepath.Join(root,c.Lists[n].Output)));e!=nil{return e}
   for _,i:=range items {if i.IMDb!="" {cache.put(i,&i.IMDb)}}
  }
  if refresh {for _,m:=range []map[string]*string{cache.Movies,cache.TV}{for k,v:=range m{if v==nil{delete(m,k)}}}}
+ if e:=saveIMDbCache(root,cache);e!=nil{return e}
  for _,n:=range names {
   path:=filepath.Join(root,c.Lists[n].Output)
   items,e:=readCatalog(path); if os.IsNotExist(e){log.Printf("%s: catalog missing, skipping",n);continue}; if e!=nil{return e}
@@ -59,26 +64,43 @@ func enrichIMDb(ctx context.Context,a API,c Config,root string,refresh bool) err
    id,err:=strconv.Atoi(i.ID); if err!=nil || id<=0 || (i.Type!="movie" && i.Type!="tv"){return fmt.Errorf("%s: invalid item %s/%s",n,i.Type,i.ID)}
    k:=i.Type+":"+i.ID; if _,ok:=cache.get(i); !ok && !seen[k]{jobs=append(jobs,i);seen[k]=true}
   }
-  log.Printf("%s: %d entries, %d IMDb lookups",n,len(items),len(jobs))
-  ch:=make(chan Item); var wg sync.WaitGroup; var mu sync.Mutex; var first error; done:=0
-  started:=time.Now()
-  for w:=0;w<c.Workers;w++ {wg.Add(1);go func(){defer wg.Done();for i:=range ch {
+  before, resolved, negative, cached:=0,0,0,0
+  for _,i:=range items {if i.IMDb!=""{before++};if v,ok:=cache.get(i);ok{cached++;if v!=nil{resolved++}else{negative++}}}
+  if !live {log.Printf("%s: %d entries, %d cached, %d IMDb lookups",n,len(items),cached,len(jobs))}
+  a.metrics=&metrics{}
+  p:=newProgress(n,c.Workers,len(jobs),resolved,live,a.metrics,d)
+  p.mu.Lock();p.imdb=true;p.cached=cached;p.negative=negative;p.entries=len(items);p.mu.Unlock()
+  workCtx,cancel:=context.WithCancel(ctx)
+  ch:=make(chan Item); var wg sync.WaitGroup; var mu sync.Mutex; var first, checkpoint error; done:=0
+  for w:=0;w<c.Workers;w++ {wg.Add(1);go func(w int){defer wg.Done();for i:=range ch {
+   id,_:=strconv.Atoi(i.ID);p.begin(w,Job{typ:i.Type,id:id})
    var ids struct { IMDb string `json:"imdb_id"` }
-   err:=a.get(ctx,"/"+i.Type+"/"+i.ID+"/external_ids",nil,&ids)
+   err:=a.get(workCtx,"/"+i.Type+"/"+i.ID+"/external_ids",nil,&ids)
    mu.Lock()
-   if err==nil {var v *string;if strings.HasPrefix(ids.IMDb,"tt") && len(ids.IMDb)>2 {v=&ids.IMDb};cache.put(i,v)} else if first==nil {first=err}
+   if err==nil {var v *string;if strings.HasPrefix(ids.IMDb,"tt") && len(ids.IMDb)>2 {v=&ids.IMDb;resolved++;p.item(w,resolved)}else{p.mu.Lock();p.negative++;p.mu.Unlock()};cache.put(i,v)} else if first==nil {first=err}
+   p.finish(w,err)
    done++
-   if done%1000==0 {log.Printf("%s: %d/%d lookups (%s)",n,done,len(jobs),time.Since(started).Round(time.Second));if err:=saveIMDbCache(root,cache);err!=nil && first==nil{first=err}}
+   if done%1000==0 && checkpoint==nil {if err:=saveIMDbCache(root,cache);err!=nil {checkpoint=fmt.Errorf("IMDb cache checkpoint: %w",err);cancel()}}
    mu.Unlock()
-  }}()}
+  }}(w)}
  send:
-  for _,i:=range jobs {select{case ch<-i:case <-ctx.Done():break send}}
-  close(ch);wg.Wait()
+  for _,i:=range jobs {select{case ch<-i:case <-workCtx.Done():break send}}
+  close(ch);wg.Wait();cancel();p.close()
+  if checkpoint!=nil{return checkpoint}
   if e:=saveIMDbCache(root,cache);e!=nil{return e}
   filled:=0;for j:=range items {if v,ok:=cache.get(items[j]);ok && v!=nil {items[j].IMDb=*v};if items[j].IMDb!=""{filled++}}
   if e:=atomicJSON(path,items);e!=nil{return e}
-  log.Printf("%s: %d/%d with IMDb IDs",n,filled,len(items))
+  d.complete(p,before,filled)
   if ctx.Err()!=nil{return ctx.Err()};if first!=nil{return first}
  }
+ d.final()
  return nil
+}
+
+func checkWritable(dir string) error {
+ f,e:=os.CreateTemp(dir,".imdb-preflight-*")
+ if e!=nil{return fmt.Errorf("cannot write IMDb data in %s: %w",dir,e)}
+ name:=f.Name()
+ if e=f.Close();e!=nil{os.Remove(name);return e}
+ return os.Remove(name)
 }
