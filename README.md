@@ -187,6 +187,18 @@ On an interactive terminal, Media Companion renders a Nord-inspired, truecolor d
 
 The dashboard assumes adequate terminal width and height; small terminals can wrap lines.
 
+To serve generated catalogs through Caddy, point the document root at the `data/` directory, **not** the application directory. For the planned `/var/lib/media-companion` deployment:
+
+```caddyfile
+media-companion.bambus.cc {
+    root * /var/lib/media-companion/data
+    encode zstd gzip
+    file_server
+}
+```
+
+This publishes catalog URLs such as `https://media-companion.bambus.cc/franchises/marvel.json`. Make sure the Caddy process can traverse the parent directory and read the generated files. The domain and TLS endpoint must be configured separately; the Go application only writes files.
+
 ## Running on a schedule
 
 Build the binary and use a cron job or systemd timer. For example, a systemd oneshot service:
