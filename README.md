@@ -45,6 +45,23 @@ go build -o media-companion .
 
 `TMDB_API_TOKEN` is read from the environment, **not** from `config.yaml`. Keep it out of source control and shell history.
 
+## Release binaries
+
+[GitHub Releases](https://github.com/Astrotomic/media-companion/releases) provides standalone Linux AMD64 and ARM64 executables, SHA-256 checksums, and the matching example configuration. Go is not required on the deployment host.
+
+For Linux AMD64, download the assets and verify the binary:
+
+```bash
+wget https://github.com/Astrotomic/media-companion/releases/latest/download/media-companion-linux-amd64
+wget https://github.com/Astrotomic/media-companion/releases/latest/download/checksums.txt
+sha256sum --ignore-missing -c checksums.txt
+chmod +x media-companion-linux-amd64
+```
+
+Use the ARM64 asset instead on ARM64 hosts. Keep your existing configuration and data when upgrading. A self-contained deployment can use `/var/lib/media-companion/` for the executable, configuration and environment file, with Caddy serving only its `data/` subdirectory.
+
+The build workflow runs on pushes, pull requests and manual dispatch. Successful builds on main publish the version in `VERSION` if its release does not already exist. Bump that file to publish a new version.
+
 ## Commands
 
 | Command | Behavior |
